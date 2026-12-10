@@ -164,6 +164,58 @@ async def test_upstream_read_timeout_respects_configured_deadline(provider):
     assert calls[0].extensions["timeout"]["connect"] == 10
 
 
+async def test_europe_pmc_retries_network_deadline_and_caches_recovered_response():
+    calls = []
+    clock = [100.0]
+    delays = []
+
+    async def upstream(request):
+        calls.append(request.url)
+        if len(calls) == 1:
+            await asyncio.Event().wait()
+        return httpx.Response(200, json=search_body())
+
+    async def sleep(delay):
+        delays.append(delay)
+        clock[0] += delay
+
+    client = EuropePmcClient(
+        transport=httpx.MockTransport(upstream),
+        operation_timeout=0.1,
+        min_interval=1.1,
+        clock=lambda: clock[0],
+        sleep=sleep,
+    )
+    try:
+        assert (await client.search("slow-upstream"))["retrieval"]["cached"] is False
+        assert (await client.search("slow-upstream"))["retrieval"]["cached"] is True
+        assert len(calls) == 2
+        assert calls[0] == calls[1]
+        assert delays == pytest.approx([1.1])
+    finally:
+        await client.aclose()
+
+
+async def test_europe_pmc_retry_has_a_bounded_deadline(monkeypatch):
+    calls = []
+
+    async def upstream(request):
+        calls.append(request.url)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("private details", request=request)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("wos_mcp_bridge.literature_http.EUROPE_PMC_RETRY_TIMEOUT", 0.1)
+    client = EuropePmcClient(transport=httpx.MockTransport(upstream), min_interval=0)
+    try:
+        with pytest.raises(LiteratureError, match="timed out") as error:
+            await asyncio.wait_for(client.search("unresponsive-upstream"), 1)
+        assert error.value.code == "timeout"
+        assert len(calls) == 2
+    finally:
+        await client.aclose()
+
+
 async def test_response_size_is_bounded(provider):
     client, calls, _ = provider(max_response_bytes=5)
     with pytest.raises(ERRORS, match="size limit"):
@@ -211,6 +263,22 @@ async def test_wrong_openalex_identity_is_not_cached():
             await client.resolve(DOI)
         assert (await client.resolve(DOI))["article"]["doi"] == DOI
         assert len(calls) == 2
+    finally:
+        await client.aclose()
+
+
+async def test_openalex_network_timeout_makes_one_attempt():
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url)
+        raise httpx.ReadTimeout("private details", request=request)
+
+    client = OpenAlexClient(transport=httpx.MockTransport(upstream), min_interval=0)
+    try:
+        with pytest.raises(LiteratureError, match="timed out"):
+            await client.resolve(DOI)
+        assert len(calls) == 1
     finally:
         await client.aclose()
 

@@ -398,7 +398,7 @@ async def test_xml_access_denied_returns_available_metadata(literature_factory, 
     assert len(calls) == 3
 
 
-@pytest.mark.parametrize("status", [301, 400, 401, 403, 404, 429, 500, 503])
+@pytest.mark.parametrize("status", [301, 400, 401, 403, 404, 408, 429, 500, 503, 504])
 async def test_upstream_errors_safe_no_retry_or_redirect(literature_factory, status):
     client, calls = literature_factory(
         lambda _: httpx.Response(
@@ -410,8 +410,11 @@ async def test_upstream_errors_safe_no_retry_or_redirect(literature_factory, sta
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("exception", [httpx.ReadTimeout, httpx.ConnectError])
-async def test_network_failure(literature_factory, exception):
+@pytest.mark.parametrize(
+    ("exception", "attempts"),
+    [(httpx.ReadTimeout, 2), (httpx.ConnectTimeout, 2), (httpx.ConnectError, 1)],
+)
+async def test_network_failure(literature_factory, exception, attempts):
     def fail(request):
         raise exception("secret internal details", request=request)
 
@@ -419,7 +422,7 @@ async def test_network_failure(literature_factory, exception):
     with pytest.raises(LiteratureError) as error:
         await client.search("canine")
     assert "secret" not in str(error.value)
-    assert len(calls) == 1
+    assert len(calls) == attempts
 
 
 @pytest.mark.parametrize("status", [429, 500, 503])

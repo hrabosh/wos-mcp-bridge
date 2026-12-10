@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from typing import TypedDict
 
@@ -29,6 +30,7 @@ from .http_support import (
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_CACHE_BYTES = 16 * 1024 * 1024
 MAX_CACHE_ENTRIES = 128
+EUROPE_PMC_RETRY_TIMEOUT = 10
 API_URLS = {
     "Europe PMC": "https://www.ebi.ac.uk/europepmc/webservices/rest/",
     "OpenAlex": "https://api.openalex.org/",
@@ -119,18 +121,15 @@ class ApiClient:
         key = _cache_key(path, params)
         if cached := self._cached(key):
             return cached["data"], cached["retrieval"]
+        deadline = asyncio.get_running_loop().time() + self._operation_timeout
         try:
-            async with asyncio.timeout(self._operation_timeout), self._policy.acquire(self.source):
-                if cached := self._cached(key):
-                    return cached["data"], cached["retrieval"]
-                with measure(self.source, "limiter_wait_ms"):
-                    await self._policy.wait()
-                record_metric(self.source, "upstream_requests")
-                with measure(self.source, "network_ms"):
-                    async with self._http.stream("GET", path, params=params) as response:
-                        if response.status_code != 200:
-                            self._raise_http_error(response)
-                        raw = await read_bounded(response, self._max_response_bytes)
+            async with AsyncExitStack() as operation:
+                async with asyncio.timeout_at(deadline):
+                    await operation.enter_async_context(self._policy.acquire(self.source))
+                    if cached := self._cached(key):
+                        return cached["data"], cached["retrieval"]
+                    await self._wait_for_request_slot()
+                raw = await self._read_with_retry(path, params, deadline)
                 with measure(self.source, "parse_ms"):
                     data = parse(raw)
                 retrieval = {
@@ -169,6 +168,32 @@ class ApiClient:
                 exc.source = self.source
             raise
 
+    async def _wait_for_request_slot(self) -> None:
+        with measure(self.source, "limiter_wait_ms"):
+            await self._policy.wait()
+
+    async def _read_with_retry(
+        self, path: str, params: JsonObject | None, deadline: float
+    ) -> bytes:
+        try:
+            async with asyncio.timeout_at(deadline):
+                return await self._request(path, params)
+        except (TimeoutError, httpx.TimeoutException):
+            if self.source != "Europe PMC":
+                raise
+
+        async with asyncio.timeout(min(self._operation_timeout, EUROPE_PMC_RETRY_TIMEOUT)):
+            await self._wait_for_request_slot()
+            return await self._request(path, params)
+
+    async def _request(self, path: str, params: JsonObject | None) -> bytes:
+        record_metric(self.source, "upstream_requests")
+        with measure(self.source, "network_ms"):
+            async with self._http.stream("GET", path, params=params) as response:
+                if response.status_code != 200:
+                    self._raise_http_error(response)
+                return await read_bounded(response, self._max_response_bytes)
+
     def _raise_http_error(self, response: httpx.Response) -> None:
         status = response.status_code
         delay = self._policy.block(response.headers.get("retry-after")) if status == 429 else None
@@ -180,7 +205,7 @@ class ApiClient:
             429: "rate limit reached; retry later",
         }.get(status, f"returned HTTP {status}")
         raise LiteratureError(
-            f"{self.source} {message}. No automatic retry was made.",
+            f"{self.source} {message}.",
             code=upstream_error_code(status),
             source=self.source,
             status=status,

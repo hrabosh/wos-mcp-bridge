@@ -9,7 +9,7 @@
 | `OPENALEX_API_KEY` | Optional. Use an OpenAlex key for a higher request budget. |
 | `WOS_MCP_MIN_INTERVAL_SECONDS` | Minimum spacing of uncached requests per provider. Defaults to 1.1. Keep it at or above the spacing required by your provider plans. |
 | `WOS_MCP_CACHE_TTL_SECONDS` | In-memory cache TTL. Defaults to 900. Set to 0 to disable caching. |
-| `WOS_MCP_OPERATION_TIMEOUT_SECONDS` | Deadline per provider operation, including queue and rate-limit waits. Also sets the upstream HTTP read timeout. Defaults to 30 and must be positive. |
+| `WOS_MCP_OPERATION_TIMEOUT_SECONDS` | Deadline for a provider operation's first attempt, including queue and rate-limit waits. Also sets the upstream HTTP read timeout. Defaults to 30 and must be positive. |
 
 Set these through the MCP client or host's secret store. The bridge reads process
 environment variables. [The environment example](https://github.com/hrabosh/wos-mcp-bridge/blob/main/.env.example)
@@ -184,10 +184,14 @@ Provider errors omit response bodies and credentials. The self-hosted HTTP
 entrypoint also fetches public signing keys from the configured JWKS URL.
 
 By default, uncached requests to each upstream are serialized and spaced at least
-**1.1 seconds** apart. Each provider operation has a **30-second overall deadline**, including queueing,
-rate-limit waits and network I/O, plus a **10-second connection timeout**. An article
-operation can compose multiple provider calls, each with its own deadline.
-Retries require a separate client request.
+**1.1 seconds** apart. The first attempt has a **30-second deadline** by default,
+including queueing, rate-limit waits and network I/O. The connection timeout is
+**10 seconds**. If a Europe PMC request times out during network I/O, the bridge
+tries once more. The second attempt gets up to **10 additional seconds**, capped by
+the configured operation timeout and including the rate-limit wait. Queue and
+rate-limit timeouts before the first request end the operation. HTTP error responses
+end the operation. An article operation can compose multiple provider calls, each
+with its own deadline.
 A **15-minute, 128-entry in-memory cache** by default (at most 16 MiB of serialized keys and
 values) reduces repeated searches and lets fetches reuse recently returned search
 records. The expiry stays fixed at insertion. The cache returns copies of stored values.

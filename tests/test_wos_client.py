@@ -115,6 +115,26 @@ async def test_fetch_uses_document_endpoint(make_client):
     assert result["metadata"]["retrieval"]["cached"] is False
 
 
+async def test_publication_titles_are_plain_text_in_search_and_fetch(make_client):
+    raw_title = "<i>Canis lupus</i> &amp; CO<sub>2</sub> at p &lt; 0.05"
+    expected_title = "Canis lupus & CO2 at p < 0.05"
+
+    def handler(request):
+        hit = {**HIT, "title": raw_title}
+        if request.url.path.endswith("/documents"):
+            return httpx.Response(200, json={"metadata": {"total": 1}, "hits": [hit]})
+        return httpx.Response(200, json=hit)
+
+    client, calls = make_client(handler, cache_ttl=0)
+    search = await client.search("TS=canine")
+    fetched = await client.fetch("WOS:TEST001")
+
+    assert search["results"][0]["title"] == expected_title
+    assert fetched["title"] == expected_title
+    assert fetched["metadata"]["title"] == expected_title
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize(
     "uid", ["", "https://example.com", "WOS:../secret", "WOS:X?x=1", "DOI:123"]
 )
@@ -201,7 +221,9 @@ async def test_missing_optional_metadata_is_allowed(make_client):
     assert record["metadata"]["authors"] == []
 
 
-@pytest.mark.parametrize("bad_field", [{"title": ""}, {"source": "invalid"}, {"uid": "bad"}])
+@pytest.mark.parametrize(
+    "bad_field", [{"title": ""}, {"title": "<i> </i>"}, {"source": "invalid"}, {"uid": "bad"}]
+)
 async def test_malformed_record_is_not_silently_accepted(make_client, bad_field):
     hit = copy.deepcopy(HIT)
     hit.update(bad_field)

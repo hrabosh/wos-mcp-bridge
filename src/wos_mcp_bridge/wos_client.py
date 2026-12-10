@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from pydantic import ValidationError
 
+from .article_xml import plain_text
 from .diagnostics import measure, record_metric
 from .errors import BridgeError, upstream_error_code
 from .http_support import (
@@ -296,10 +297,11 @@ def _object(value: Any) -> JsonObject:
 def _normalise(hit: Any) -> JsonObject:
     """Keep bibliographic fields, without inventing missing dates or citation counts."""
     hit = _object(hit)
-    uid, title = hit.get("uid"), hit.get("title")
+    uid, raw_title = hit.get("uid"), hit.get("title")
     if not isinstance(uid, str) or not UID_PATTERN.fullmatch(uid):
         raise WosError("Clarivate returned an invalid Web of Science accession ID.")
-    if not isinstance(title, str) or not title.strip():
+    title = plain_text(raw_title) if isinstance(raw_title, str) else None
+    if not title:
         raise WosError("Clarivate returned a record without a valid title.")
     source = _object(hit.get("source"))
     identifiers = _object(hit.get("identifiers"))

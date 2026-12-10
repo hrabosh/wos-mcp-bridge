@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — 2026-12-10
+
+- Retry a Europe PMC request once after a network timeout, with up to 10 seconds
+  for the second attempt.
+- Return plain-text Web of Science publication titles in search and fetch results.
+
 ## 0.2.1 — 2026-12-10
 
 - Honor the configured provider operation timeout when waiting for an HTTP

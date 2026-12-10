@@ -91,7 +91,7 @@ with the following fields.
 | --- | --- |
 | `code` | Stable classification. `invalid_input`, `not_found`, `auth`, `timeout`, `rate_limited`, `invalid_response`, `upstream_unavailable`, or `upstream_error`. |
 | `source` | Origin of the error. `bridge`, `literature`, `Clarivate`, `Europe PMC`, or `OpenAlex`. |
-| `retryable` | Whether retrying later may help. The bridge never automatically retries. |
+| `retryable` | Whether retrying later may help. Europe PMC network timeouts allow one bounded automatic retry. See [operating limits](usage.md#operating-limits). |
 | `upstream_status` | Upstream HTTP status when available. |
 | `retry_after_seconds` | Remaining provider cooldown in whole seconds when available. |
 
