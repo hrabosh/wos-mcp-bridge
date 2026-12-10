@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — 2026-12-10
+
+- Honor the configured provider operation timeout when waiting for an HTTP
+  response from Clarivate, Europe PMC or OpenAlex.
+
 ## 0.2.0 — 2026-11-18
 
 - Add authenticated Streamable HTTP, OAuth resource discovery and a process health

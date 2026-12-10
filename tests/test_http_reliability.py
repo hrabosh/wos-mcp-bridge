@@ -156,6 +156,14 @@ async def test_total_deadline_includes_network_queue(provider):
     assert (await client.search("recovered"))["results"]
 
 
+async def test_upstream_read_timeout_respects_configured_deadline(provider):
+    client, calls, _ = provider(operation_timeout=45)
+    await client.search("slow-upstream")
+
+    assert calls[0].extensions["timeout"]["read"] == 45
+    assert calls[0].extensions["timeout"]["connect"] == 10
+
+
 async def test_response_size_is_bounded(provider):
     client, calls, _ = provider(max_response_bytes=5)
     with pytest.raises(ERRORS, match="size limit"):

@@ -87,7 +87,7 @@ class ApiClient:
                 "Accept": "application/json, application/xml",
                 **({"Authorization": f"Bearer {api_key.strip()}"} if api_key.strip() else {}),
             },
-            timeout=httpx.Timeout(30, connect=10),
+            timeout=httpx.Timeout(30, connect=10, read=operation_timeout),
             follow_redirects=False,
             trust_env=False,
             transport=transport,

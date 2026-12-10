@@ -9,7 +9,7 @@
 | `OPENALEX_API_KEY` | Optional. Use an OpenAlex key for a higher request budget. |
 | `WOS_MCP_MIN_INTERVAL_SECONDS` | Minimum spacing of uncached requests per provider. Defaults to 1.1. Keep it at or above the spacing required by your provider plans. |
 | `WOS_MCP_CACHE_TTL_SECONDS` | In-memory cache TTL. Defaults to 900. Set to 0 to disable caching. |
-| `WOS_MCP_OPERATION_TIMEOUT_SECONDS` | Deadline per provider operation, including queue and rate-limit waits. Defaults to 30 and must be positive. |
+| `WOS_MCP_OPERATION_TIMEOUT_SECONDS` | Deadline per provider operation, including queue and rate-limit waits. Also sets the upstream HTTP read timeout. Defaults to 30 and must be positive. |
 
 Set these through the MCP client or host's secret store. The bridge reads process
 environment variables. [The environment example](https://github.com/hrabosh/wos-mcp-bridge/blob/main/.env.example)
@@ -239,6 +239,7 @@ for error codes and cooldown information.
 | Clarivate 403 | Check API/database entitlement. |
 | Clarivate 404 | Check the accession ID. |
 | Clarivate 429 | Stop requests and check the daily/per-second quota; do not repeatedly retry. |
+| Europe PMC times out waiting for a response | Try `WOS_MCP_OPERATION_TIMEOUT_SECONDS=45` in the server environment and restart. The client and any proxy or gateway need enough time for the complete tool call. |
 | OAuth/discovery fails | Check the MCP URL, entrypoint, and hosting access controls; do not disable authentication. |
 | No abstract or citation count | This can be an API/plan limitation, not evidence that the paper lacks an abstract or citations. |
 

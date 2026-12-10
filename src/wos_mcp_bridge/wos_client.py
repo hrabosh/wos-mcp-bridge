@@ -91,7 +91,7 @@ class WosClient:
         self._http = httpx.AsyncClient(
             base_url=BASE_URL,
             headers={"X-ApiKey": api_key.strip(), "Accept": "application/json"},
-            timeout=httpx.Timeout(30.0, connect=10.0),
+            timeout=httpx.Timeout(30.0, connect=10.0, read=operation_timeout),
             follow_redirects=False,
             trust_env=False,
             transport=transport,
